@@ -1,0 +1,104 @@
+# Mailvoidr for PHP
+
+The official Mailvoidr SDK for PHP. It needs PHP 8.1+ with the curl extension and has no other dependencies.
+
+Using Laravel? Install [`mailvoidr/laravel`](https://github.com/mailvoidr/laravel) instead, which plugs into Laravel Mail.
+
+```bash
+composer require mailvoidr/sdk
+```
+
+## Send an email
+
+```php
+use Mailvoidr\Client;
+
+$mailvoidr = new Client('mailvoidr_live_...'); // or set MAILVOIDR_API_KEY and call new Client()
+
+$email = $mailvoidr->emails->send([
+    'from' => 'Acme <hello@yourdomain.com>',
+    'to' => 'jane@example.com',
+    'subject' => 'Welcome to Acme',
+    'html' => '<p>Thanks for signing up!</p>',
+]);
+
+echo $email['id'], ' ', $email['status']; // "queued"
+```
+
+The `from` domain must be verified in your workspace. `to`, `cc` and `bcc` take one address or a list, up to 50 in total. To send a saved template, pass `template_id` and `variables` instead of `html` and `text`.
+
+### Check delivery
+
+```php
+$status = $mailvoidr->emails->get($email['id']);
+print_r($status['recipients']);
+```
+
+### Avoid double sends
+
+With an idempotency key, a retry returns the first result and doesn't send again:
+
+```php
+$mailvoidr->emails->send($params, idempotencyKey: "welcome-{$user->id}");
+```
+
+## Test in the sandbox
+
+Use a test key (`mailvoidr_test_...`). Every email is caught in your sandbox and never reaches a real inbox:
+
+```php
+$page = $mailvoidr->sandbox->messages->list(['search' => 'Welcome']);
+$message = $mailvoidr->sandbox->messages->get($page['data'][0]['id']); // html_body, text_body, analysis ...
+$source = $mailvoidr->sandbox->messages->raw($page['data'][0]['id']);
+```
+
+`markAllRead()` marks every message as read and `clear()` deletes them all.
+
+## Audiences and campaigns
+
+These need a live key with the right scopes.
+
+```php
+$audience = $mailvoidr->audiences->create(['name' => 'Newsletter']);
+
+$mailvoidr->audiences->addSubscriber($audience['id'], [
+    'email' => 'jane@example.com',
+    'first_name' => 'Jane',
+    'tags' => ['beta'],
+]);
+
+// Saved as a draft. You send it from the Mailvoidr dashboard.
+$mailvoidr->campaigns->create([
+    'name' => 'March update',
+    'audience_id' => $audience['id'],
+    'from' => 'news@yourdomain.com',
+    'subject' => 'What we shipped in March',
+    'html' => '<p>...</p>',
+]);
+```
+
+## Errors
+
+```php
+use Mailvoidr\MailvoidrException;
+
+try {
+    $mailvoidr->emails->send($params);
+} catch (MailvoidrException $e) {
+    $e->status;       // 401, 402 (plan limit), 403, 422, 429 ... 0 if there was no response
+    $e->getMessage(); // a plain explanation from the API
+    $e->errors;       // ['from' => ['The from field must be a valid email address.']]
+}
+```
+
+## Options
+
+```php
+new Client('mailvoidr_live_...',
+    timeout: 10,      // seconds per attempt, default 30
+    maxRetries: 3,    // for network errors, 429 and 5xx, default 2
+    baseUrl: 'https://api.mailvoidr.com/api/v1',
+);
+```
+
+Only reads and sends with an idempotency key are retried, so an email is never sent twice by accident.
