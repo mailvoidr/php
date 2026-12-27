@@ -15,6 +15,11 @@ final class Client
 
     public const DEFAULT_BASE_URL = 'https://api.mailvoidr.com/api/v1';
 
+    private const DEFAULT_TIMEOUT = 30.0;
+
+    /** A full batch takes longer than a single request. */
+    private const DEFAULT_BATCH_TIMEOUT = 120.0;
+
     public readonly Emails $emails;
 
     public readonly Audiences $audiences;
@@ -30,14 +35,14 @@ final class Client
 
     /**
      * @param  string|null  $apiKey  Defaults to the MAILVOIDR_API_KEY environment variable.
-     * @param  float  $timeout  Seconds allowed for each attempt.
+     * @param  float|null  $timeout  Seconds allowed for each attempt. Default 30, or 120 for `emails->sendBatch()`.
      * @param  int  $maxRetries  Retries after a network error, 429 or 5xx. Only reads and sends with an
      *                           idempotency key are retried, so an email is never sent twice.
      */
     public function __construct(
         #[\SensitiveParameter] ?string $apiKey = null,
         string $baseUrl = self::DEFAULT_BASE_URL,
-        private readonly float $timeout = 30.0,
+        private readonly ?float $timeout = null,
         private readonly int $maxRetries = 2,
     ) {
         $apiKey = $apiKey ?: self::keyFromEnvironment();
@@ -63,7 +68,7 @@ final class Client
      */
     public function __debugInfo(): array
     {
-        return ['baseUrl' => $this->baseUrl, 'timeout' => $this->timeout, 'maxRetries' => $this->maxRetries];
+        return ['baseUrl' => $this->baseUrl, 'timeout' => $this->timeout ?? self::DEFAULT_TIMEOUT, 'maxRetries' => $this->maxRetries];
     }
 
     /**
@@ -96,7 +101,8 @@ final class Client
             'Accept: application/json',
             'User-Agent: mailvoidr-php/'.self::VERSION,
         ];
-        $hasKey = $idempotencyKey !== null && $idempotencyKey !== '';
+        // The API ignores a blank key, so retrying with one could send twice.
+        $hasKey = $idempotencyKey !== null && trim($idempotencyKey) !== '';
         if ($hasKey) {
             if (preg_match('/[\r\n]/', $idempotencyKey) === 1) {
                 throw new MailvoidrException('The idempotency key cannot contain line breaks.');
@@ -114,12 +120,14 @@ final class Client
             $headers[] = 'Content-Type: application/json';
         }
 
+        $timeout = $this->timeout ?? ($path === Emails::BATCH_PATH ? self::DEFAULT_BATCH_TIMEOUT : self::DEFAULT_TIMEOUT);
         $attempts = $method === 'GET' || $hasKey ? 1 + max(0, $this->maxRetries) : 1;
 
         for ($attempt = 1; ; $attempt++) {
-            [$status, $text, $retryAfter, $networkError] = $this->attempt($method, $url, $headers, $payload);
+            [$status, $text, $retryAfter, $networkError] = $this->attempt($method, $url, $headers, $payload, $timeout);
 
-            if ($attempt < $attempts && ($networkError !== null || $status === 429 || $status >= 500)) {
+            // 409: an earlier attempt with the same idempotency key is still running.
+            if ($attempt < $attempts && ($networkError !== null || $status === 409 || $status === 429 || $status >= 500)) {
                 usleep((int) ($this->delay($attempt, $retryAfter) * 1_000_000));
 
                 continue;
@@ -139,7 +147,7 @@ final class Client
      * @param  list<string>  $headers
      * @return array{int, string, string|null, string|null}
      */
-    private function attempt(string $method, string $url, array $headers, ?string $payload): array
+    private function attempt(string $method, string $url, array $headers, ?string $payload, float $timeout): array
     {
         $retryAfter = null;
         $curl = curl_init();
@@ -150,7 +158,7 @@ final class Client
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_NOSIGNAL => true,
-            CURLOPT_TIMEOUT_MS => (int) ($this->timeout * 1000),
+            CURLOPT_TIMEOUT_MS => (int) ($timeout * 1000),
             CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$retryAfter): int {
                 if (stripos($line, 'Retry-After:') === 0) {
                     $retryAfter = trim(substr($line, 12));
@@ -168,7 +176,7 @@ final class Client
 
         if (! is_string($text)) {
             $message = curl_errno($curl) === CURLE_OPERATION_TIMEDOUT
-                ? "Request timed out after {$this->timeout}s."
+                ? "Request timed out after {$timeout}s."
                 : 'Could not reach Mailvoidr: '.curl_error($curl);
 
             return [0, '', null, $message];
@@ -207,7 +215,14 @@ final class Client
         } else {
             $message = "Mailvoidr returned HTTP {$status}.";
             $first = reset($errors);
-            foreach ([$data['error'] ?? null, $data['message'] ?? null, is_array($first) ? reset($first) : $first] as $candidate) {
+            $candidates = [
+                $data['error'] ?? null,
+                $data['message'] ?? null,
+                is_array($first) ? reset($first) : $first,
+                // A batch where every email was refused has its reasons in the results.
+                $data['results'][0]['error'] ?? null,
+            ];
+            foreach ($candidates as $candidate) {
                 if (is_string($candidate) && $candidate !== '') {
                     $message = $candidate;
                     break;

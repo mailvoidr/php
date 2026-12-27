@@ -126,6 +126,47 @@ final class ClientTest extends TestCase
         self::assertCount(3, $this->calls());
     }
 
+    public function test_sends_a_batch(): void
+    {
+        $body = [
+            'success' => false, 'accepted' => 1, 'rejected' => 1,
+            'results' => [
+                ['index' => 0, 'success' => true, 'id' => 'e1', 'message_id' => 'm1', 'status' => 'queued'],
+                ['index' => 1, 'success' => false, 'status_code' => 422, 'error' => 'Bad from.', 'errors' => ['from' => ['Bad from.']]],
+            ],
+        ];
+        $retry = ['status' => 409, 'body' => '', 'headers' => ['Retry-After' => '0']];
+        $client = $this->client([$retry, ['status' => 202, 'body' => $body]]);
+        $bad = ['from' => 'bad'] + self::MSG;
+
+        self::assertSame($body, $client->emails->sendBatch([3 => self::MSG, 7 => $bad], idempotencyKey: 'b1'));
+        $calls = $this->calls();
+        self::assertCount(2, $calls);
+        self::assertSame(['POST', '/api/v1/mail/send/batch'], [$calls[1]['method'], $calls[1]['uri']]);
+        self::assertSame('b1', $calls[1]['headers']['idempotency-key']);
+        self::assertSame(['emails' => [self::MSG, $bad]], $calls[1]['body']);
+    }
+
+    public function test_a_refused_batch(): void
+    {
+        $body = ['success' => false, 'accepted' => 0, 'rejected' => 1, 'results' => [
+            ['index' => 0, 'success' => false, 'status_code' => 402, 'error' => 'Plan limit reached.'],
+        ]];
+        $client = $this->client([['status' => 402, 'body' => $body]]);
+        $e = $this->failure(fn () => $client->emails->sendBatch([self::MSG]));
+
+        self::assertSame([402, 'Plan limit reached.', $body], [$e->status, $e->getMessage(), $e->body]);
+    }
+
+    public function test_a_batch_without_a_key_is_never_retried(): void
+    {
+        foreach ([null, '', ' '] as $key) {
+            $client = $this->client([['status' => 503, 'body' => '']]);
+            self::assertSame(503, $this->failure(fn () => $client->emails->sendBatch([self::MSG], $key))->status);
+            self::assertCount(1, $this->calls());
+        }
+    }
+
     public function test_gives_up_after_the_last_retry(): void
     {
         $down = ['status' => 503, 'body' => '', 'headers' => ['Retry-After' => '0']];

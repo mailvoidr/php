@@ -42,6 +42,25 @@ With an idempotency key, a retry returns the first result and doesn't send again
 $mailvoidr->emails->send($params, idempotencyKey: "welcome-{$user->id}");
 ```
 
+### Send many emails at once
+
+`sendBatch` sends up to 100 separate emails in one request. Each email is checked on its own, so one bad email doesn't stop the rest:
+
+```php
+$batch = $mailvoidr->emails->sendBatch([
+    ['from' => 'hello@yourdomain.com', 'to' => 'jane@example.com', 'subject' => 'Hi Jane', 'text' => 'Hello'],
+    ['from' => 'hello@yourdomain.com', 'to' => 'sam@example.com', 'subject' => 'Hi Sam', 'text' => 'Hello'],
+], idempotencyKey: 'welcome-batch-1'); // the key is optional
+
+foreach ($batch['results'] as $result) {
+    echo $result['index'], ' ', $result['success'] ? $result['id'] : $result['error'], PHP_EOL;
+}
+```
+
+Results come back in the order you sent the emails. If no email was accepted, it throws a `MailvoidrException` with the results in `$e->body['results']`.
+
+A timeout or a lost connection also throws a `MailvoidrException`, and then some emails may already be on their way. Use an idempotency key, and send the same batch again with the same key: emails that went out are not sent twice.
+
 ## Test in the sandbox
 
 Use a test key (`mailvoidr_test_...`). Every email is caught in your sandbox and never reaches a real inbox:
@@ -95,7 +114,7 @@ try {
 
 ```php
 new Client('mailvoidr_live_...',
-    timeout: 10,      // seconds per attempt, default 30
+    timeout: 10,      // seconds per attempt, default 30 (120 for sendBatch)
     maxRetries: 3,    // for network errors, 429 and 5xx, default 2
     baseUrl: 'https://api.mailvoidr.com/api/v1',
 );
