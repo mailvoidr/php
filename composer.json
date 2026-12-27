@@ -1,5 +1,5 @@
 {
-    "name": "mailvoidr/sdk",
+    "name": "mailvoidr/php",
     "description": "Official Mailvoidr SDK for PHP. Send email, test in the sandbox, and manage audiences and campaigns.",
     "type": "library",
     "license": "MIT",

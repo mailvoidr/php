@@ -5,7 +5,7 @@ The official Mailvoidr SDK for PHP. It needs PHP 8.1+ with the curl extension an
 Using Laravel? Install [`mailvoidr/laravel`](https://github.com/mailvoidr/laravel) instead, which plugs into Laravel Mail.
 
 ```bash
-composer require mailvoidr/sdk
+composer require mailvoidr/php
 ```
 
 ## Send an email
