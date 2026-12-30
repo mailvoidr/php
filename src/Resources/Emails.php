@@ -7,6 +7,12 @@ namespace Mailvoidr\Resources;
 use Mailvoidr\Client;
 
 /**
+ * @phpstan-type AttachmentParams array{
+ *     filename: string,
+ *     content: string,
+ *     content_type?: string|null,
+ *     content_id?: string|null,
+ * }
  * @phpstan-type EmailParams array{
  *     from: string,
  *     from_name?: string|null,
@@ -22,6 +28,7 @@ use Mailvoidr\Client;
  *     variables?: array<string, mixed>,
  *     track_opens?: bool,
  *     track_clicks?: bool,
+ *     attachments?: list<AttachmentParams>,
  * }
  * @phpstan-type BatchEmailResult array{
  *     index: int,
@@ -52,6 +59,8 @@ final class Emails
     /**
      * Send an email. With a test key it is caught in your sandbox and never
      * delivered; with a live key it goes to real inboxes.
+     *
+     * The `content` of an attachment is base64: `base64_encode(file_get_contents($path))`.
      *
      * @param  EmailParams  $email
      * @param  string|null  $idempotencyKey  A retry with the same key returns the first result

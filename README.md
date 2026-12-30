@@ -27,6 +27,22 @@ echo $email['id'], ' ', $email['status']; // "queued"
 
 The `from` domain must be verified in your workspace. `to`, `cc` and `bcc` take one address or a list, up to 50 in total. To send a saved template, pass `template_id` and `variables` instead of `html` and `text`.
 
+### Attachments
+
+```php
+$mailvoidr->emails->send([
+    'from' => 'hello@yourdomain.com',
+    'to' => 'jane@example.com',
+    'subject' => 'Your invoice',
+    'html' => '<p>Your invoice is attached.</p>',
+    'attachments' => [
+        ['filename' => 'invoice.pdf', 'content' => base64_encode(file_get_contents('invoice.pdf'))],
+    ],
+]);
+```
+
+Files can be up to 10 MB in total per email, or per batch. To show a picture inside the HTML, give it a `content_id` and use it as the image source: `<img src="cid:logo">`.
+
 ### Check delivery
 
 ```php

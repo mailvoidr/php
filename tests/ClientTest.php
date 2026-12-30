@@ -241,4 +241,13 @@ final class ClientTest extends TestCase
         self::assertStringNotContainsString('from_env', print_r(new Client, true));
         putenv($saved === false ? 'MAILVOIDR_API_KEY' : "MAILVOIDR_API_KEY=$saved");
     }
+
+    public function test_sends_attachments(): void
+    {
+        $files = [['filename' => 'a.pdf', 'content' => base64_encode("\x00\xFF"), 'content_id' => 'logo']];
+        $this->client([['status' => 202, 'body' => ['id' => 'e1']]])->emails->send(self::MSG + ['attachments' => $files]);
+
+        $this->assertStringContainsString('AP8=', (string) json_encode($this->calls()));
+        $this->assertStringContainsString('content_id', (string) json_encode($this->calls()));
+    }
 }
