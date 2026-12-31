@@ -28,6 +28,7 @@ use Mailvoidr\Client;
  *     variables?: array<string, mixed>,
  *     track_opens?: bool,
  *     track_clicks?: bool,
+ *     headers?: array<string, string>,
  *     attachments?: list<AttachmentParams>,
  * }
  * @phpstan-type BatchEmailResult array{

@@ -250,4 +250,11 @@ final class ClientTest extends TestCase
         $this->assertStringContainsString('AP8=', (string) json_encode($this->calls()));
         $this->assertStringContainsString('content_id', (string) json_encode($this->calls()));
     }
+
+    public function test_sends_custom_headers(): void
+    {
+        $this->client([['status' => 202, 'body' => ['id' => 'e1']]])->emails->send(self::MSG + ['headers' => ['X-Order' => 'order-42']]);
+
+        $this->assertStringContainsString('order-42', (string) json_encode($this->calls()));
+    }
 }
